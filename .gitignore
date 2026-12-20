@@ -1,0 +1,9 @@
+node_modules
+/session/
+/storage/*.db*
+# Auth-recovery marker — only written after a *confirmed* WhatsApp logout.
+.auth_recovery_required
+# Runtime scratch folders (recreated on demand by the bot)
+vortexcore/tmp/
+tmp/
+messages_log.txt

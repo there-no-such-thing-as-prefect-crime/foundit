@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: transparent; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #f2f2f5; }
+  .card { max-width: 300px; width: 80%; margin: 4px auto; padding: 10px 10px 12px; background: #101016; border-radius: 16px; }
+  .head { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 6px; }
+  .head .t { font-size: 13px; letter-spacing: 2px; color: #9a9aad; text-transform: uppercase; }
+  .head .deg { font-size: 11px; color: #e41b1b; border: 1px solid #3a3a46; border-radius: 6px; padding: 2px 6px; }
+  .disp { background: #17171f; border-radius: 12px; padding: 8px 12px; min-height: 62px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; overflow: hidden; }
+  #expr { font-size: 13px; color: #9a9aad; min-height: 17px; word-break: break-all; text-align: right; }
+  #out { font-size: 27px; font-weight: 600; word-break: break-all; text-align: right; line-height: 1.15; }
+  #out.err { color: #e8574f; font-size: 22px; }
+  .pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px; }
+  button { border: 0; border-radius: 10px; padding: 9px 0; font-size: 16px; background: #1d1d26; color: #f2f2f5; cursor: pointer; }
+  button:active { filter: brightness(1.6); }
+  button.sci { font-size: 12px; color: #b9b9cc; background: #17171f; padding: 6px 0; }
+  button.op { color: #ff5b5b; background: #26202a; }
+  button.fn { color: #e8b13c; background: #26231c; }
+  button.eq { background: #e41b1b; color: #fff; font-weight: 700; }
+  button.full { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><span class="t">Calculator</span><span class="deg">DEG</span></div>
+  <div class="disp"><div id="expr"></div><div id="out">0</div></div>
+  <div class="pad" id="pad"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  var KEYS = [
+    { k: 'C', c: 'fn' }, { k: '⌫', c: 'fn' }, { k: '(', c: 'op' }, { k: ')', c: 'op' },
+    { k: 'sin', c: 'sci' }, { k: 'cos', c: 'sci' }, { k: 'tan', c: 'sci' }, { k: '%', c: 'op' },
+    { k: 'ln', c: 'sci' }, { k: 'log', c: 'sci' }, { k: '√', c: 'sci' }, { k: '^', c: 'op' },
+    { k: 'x²', c: 'sci' }, { k: '!', c: 'sci' }, { k: 'π', c: 'sci' }, { k: 'e', c: 'sci' },
+    { k: '7' }, { k: '8' }, { k: '9' }, { k: '÷', c: 'op' },
+    { k: '4' }, { k: '5' }, { k: '6' }, { k: '×', c: 'op' },
+    { k: '1' }, { k: '2' }, { k: '3' }, { k: '−', c: 'op' },
+    { k: '±', c: 'fn' }, { k: '0' }, { k: '.' }, { k: '+', c: 'op' },
+    { k: '=', c: 'eq full' }
+  ];
+
+  var toks = [];        // token list: {k:'n'|'o'|'f'|'l'|'r'|'c'|'!'|'%'|'²', v}
+  var evaluated = false;
+  var lastResult = null;
+
+  var exprEl = document.getElementById('expr');
+  var outEl = document.getElementById('out');
+  var padEl = document.getElementById('pad');
+
+  function label(t) {
+    if (t.k === 'n' || t.k === 'c') return t.v;
+    if (t.k === 'o') return t.v;
+    if (t.k === 'f') return t.v === 'sqrt' ? '√(' : t.v + '(';
+    if (t.k === 'l') return '(';
+    if (t.k === 'r') return ')';
+    if (t.k === '!') return '!';
+    if (t.k === '%') return '%';
+    if (t.k === '²') return '²';
+    return '';
+  }
+
+  function render() {
+    var s = toks.map(label).join('');
+    exprEl.textContent = s;
+    if (!evaluated) outEl.textContent = s === '' ? '0' : s;
+  }
+
+  function last() { return toks[toks.length - 1]; }
+  function endsPrimary(t) {
+    return t && (t.k === 'n' || t.k === 'c' || t.k === 'r' || t.k === '!' || t.k === '%' || t.k === '²');
+  }
+
+  function startFresh() {
+    if (evaluated) { toks = []; evaluated = false; lastResult = null; outEl.classList.remove('err'); }
+  }
+
+  function pressDigit(d) {
+    startFresh();
+    var t = last();
+    if (t && t.k === 'n') {
+      if (d === '.' && t.v.indexOf('.') >= 0) return;
+      if (t.v === '0' && d !== '.') t.v = d; else t.v += d;
+    } else {
+      toks.push({ k: 'n', v: d === '.' ? '0.' : d });
+    }
+    render();
+  }
+
+  function pressOp(op) {
+    outEl.classList.remove('err');
+    if (evaluated) {
+      toks = [{ k: 'n', v: String(lastResult) }];
+      evaluated = false;
+    }
+    var t = last();
+    if (!t || t.k === 'l' || t.k === 'f') {
+      if (op === '−') toks.push({ k: 'n', v: '-' });
+      return;
+    }
+    if (t.k === 'o') { t.v = op; render(); return; }
+    toks.push({ k: 'o', v: op });
+    render();
+  }
+
+  function pressFn(name) {
+    startFresh();
+    toks.push({ k: 'f', v: name });
+    render();
+  }
+
+  function press(key) {
+    if (/^[0-9.]$/.test(key)) return pressDigit(key);
+    switch (key) {
+      case 'C':
+        toks = []; evaluated = false; lastResult = null;
+        outEl.classList.remove('err'); render(); return;
+      case '⌫': {
+        if (evaluated) { press('C'); return; }
+        var t = last();
+        if (!t) return;
+        if (t.k === 'n' && t.v.length > 1) t.v = t.v.slice(0, -1);
+        else toks.pop();
+        render(); return;
+      }
+      case '+': case '−': case '×': case '÷': case '^':
+        return pressOp(key);
+      case 'sin': case 'cos': case 'tan': case 'ln': case 'log':
+        return pressFn(key);
+      case '√': return pressFn('sqrt');
+      case 'π': startFresh(); toks.push({ k: 'c', v: 'π' }); render(); return;
+      case 'e': startFresh(); toks.push({ k: 'c', v: 'e' }); render(); return;
+      case '(': startFresh(); toks.push({ k: 'l' }); render(); return;
+      case ')': {
+        if (evaluated) return;
+        var depth = 0;
+        for (var i = 0; i < toks.length; i++) {
+          if (toks[i].k === 'l' || toks[i].k === 'f') depth++;
+          if (toks[i].k === 'r') depth--;
+        }
+        if (depth > 0 && endsPrimary(last())) { toks.push({ k: 'r' }); render(); }
+        return;
+      }
+      case '!': case '%': case 'x²': {
+        if (evaluated) {
+          toks = [{ k: 'n', v: String(lastResult) }];
+          evaluated = false;
+        }
+        if (endsPrimary(last())) {
+          toks.push({ k: key === '!' ? '!' : key === '%' ? '%' : '²' });
+          render();
+        }
+        return;
+      }
+      case '±': {
+        var u = last();
+        if (u && u.k === 'n') {
+          u.v = u.v.charAt(0) === '-' ? u.v.slice(1) : '-' + u.v;
+          if (evaluated) { lastResult = -lastResult; outEl.textContent = fmt(lastResult); }
+          render();
+        }
+        return;
+      }
+      case '=': return equals();
+    }
+  }
+
+  function fmt(n) {
+    if (typeof n !== 'number' || isNaN(n)) throw new Error('Error');
+    if (!isFinite(n)) throw new Error('Error');
+    if (n !== 0 && (Math.abs(n) >= 1e16 || Math.abs(n) < 1e-10)) {
+      return n.toExponential(7).replace(/(\.\d*?)0+e/, '$1e').replace(/\.e/, 'e');
+    }
+    var s = String(parseFloat(n.toFixed(10)));
+    return s === '-0' ? '0' : s;
+  }
+
+  function fact(n) {
+    if (n < 0 || Math.floor(n) !== n) throw new Error('Error');
+    if (n > 170) throw new Error('Error');
+    var r = 1;
+    for (var i = 2; i <= n; i++) r *= i;
+    return r;
+  }
+
+  var DEG = Math.PI / 180;
+  var FNS = {
+    sin: function (x) { return Math.sin(x * DEG); },
+    cos: function (x) { return Math.cos(x * DEG); },
+    tan: function (x) { return Math.tan(x * DEG); },
+    ln: function (x) { if (x <= 0) throw new Error('Error'); return Math.log(x); },
+    log: function (x) { if (x <= 0) throw new Error('Error'); return Math.log10(x); },
+    sqrt: function (x) { if (x < 0) throw new Error('Error'); return Math.sqrt(x); }
+  };
+
+  function evaluate(src) {
+    // insert implicit multiplication
+    var ts = [];
+    for (var i = 0; i < src.length; i++) {
+      var a = src[i];
+      if (i > 0) {
+        var p = src[i - 1];
+        var leftOk = p.k === 'n' || p.k === 'c' || p.k === 'r' || p.k === '!' || p.k === '%' || p.k === '²';
+        var rightOk = a.k === 'n' || a.k === 'c' || a.k === 'f' || a.k === 'l';
+        if (leftOk && rightOk) ts.push({ k: 'o', v: '×' });
+      }
+      ts.push(a);
+    }
+    var pos = 0;
+    function peek() { return ts[pos]; }
+    function next() { return ts[pos++]; }
+
+    function parsePrimary() {
+      var t = next();
+      if (!t) throw new Error('Error');
+      if (t.k === 'o' && t.v === '−') return -parsePrimary();
+      if (t.k === 'n') {
+        var v = parseFloat(t.v);
+        if (isNaN(v)) throw new Error('Error');
+        return v;
+      }
+      if (t.k === 'c') return t.v === 'π' ? Math.PI : Math.E;
+      if (t.k === 'l' || t.k === 'f') {
+        var inner = parseAddSub();
+        if (peek() && peek().k === 'r') next();
+        if (t.k === 'f') return FNS[t.v](inner);
+        return inner;
+      }
+      throw new Error('Error');
+    }
+    function parsePostfix() {
+      var v = parsePrimary();
+      for (;;) {
+        var t = peek();
+        if (t && t.k === '!') { next(); v = fact(v); }
+        else if (t && t.k === '%') { next(); v = v / 100; }
+        else if (t && t.k === '²') { next(); v = v * v; }
+        else return v;
+      }
+    }
+    function parsePow() {
+      var base = parsePostfix();
+      var t = peek();
+      if (t && t.k === 'o' && t.v === '^') {
+        next();
+        var exp = parsePow();
+        return Math.pow(base, exp);
+      }
+      return base;
+    }
+    function parseMulDiv() {
+      var v = parsePow();
+      for (;;) {
+        var t = peek();
+        if (t && t.k === 'o' && (t.v === '×' || t.v === '÷')) {
+          next();
+          var rhs = parsePow();
+          if (t.v === '×') v = v * rhs;
+          else { if (rhs === 0) throw new Error('Error'); v = v / rhs; }
+        } else return v;
+      }
+    }
+    function parseAddSub() {
+      var v = parseMulDiv();
+      for (;;) {
+        var t = peek();
+        if (t && t.k === 'o' && (t.v === '+' || t.v === '−')) {
+          next();
+          var rhs = parseMulDiv();
+          v = t.v === '+' ? v + rhs : v - rhs;
+        } else return v;
+      }
+    }
+
+    var result = parseAddSub();
+    if (pos < ts.length) throw new Error('Error');
+    return result;
+  }
+
+  function equals() {
+    if (!toks.length) return;
+    try {
+      var v = evaluate(toks);
+      lastResult = v;
+      evaluated = true;
+      outEl.classList.remove('err');
+      outEl.textContent = fmt(v);
+    } catch (e) {
+      evaluated = false;
+      outEl.classList.add('err');
+      outEl.textContent = 'Error';
+    }
+  }
+
+  for (var i = 0; i < KEYS.length; i++) {
+    (function (def) {
+      var b = document.createElement('button');
+      b.textContent = def.k;
+      if (def.c) b.className = def.c;
+      b.onclick = function () { press(def.k); };
+      padEl.appendChild(b);
+    })(KEYS[i]);
+  }
+
+  document.onkeydown = function (e) {
+    if (/^[0-9.]$/.test(e.key)) pressDigit(e.key);
+    else if (e.key === '+') pressOp('+');
+    else if (e.key === '-') pressOp('−');
+    else if (e.key === '*') pressOp('×');
+    else if (e.key === '/') { pressOp('÷'); if (e.preventDefault) e.preventDefault(); }
+    else if (e.key === '^') pressOp('^');
+    else if (e.key === '%') press('%');
+    else if (e.key === '(') press('(');
+    else if (e.key === ')') press(')');
+    else if (e.key === 'Enter' || e.key === '=') equals();
+    else if (e.key === 'Backspace') press('⌫');
+    else if (e.key === 'Escape') press('C');
+  };
+
+  window.__test = {
+    press: press,
+    state: function () {
+      return {
+        expr: exprEl.textContent,
+        out: outEl.textContent,
+        evaluated: evaluated,
+        result: lastResult
+      };
+    }
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>
